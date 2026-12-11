@@ -18,10 +18,14 @@ HEADER, png, chunk = GEN["HEADER"], GEN["png"], GEN["chunk"]
 CHECKS = 0
 
 
-def invoke(manifest, code, options=("--classes", "0,1", "--ignore", "255"), error=None):
+def invoke(
+    manifest, code, options=("--classes", "0,1", "--ignore", "255"), error=None, *,
+    preload=None,
+):
     global CHECKS
+    node_options = ["--require", str(preload)] if preload else []
     result = subprocess.run(
-        ["node", str(CLI), "lint", str(manifest), *options],
+        ["node", *node_options, str(CLI), "lint", str(manifest), *options],
         cwd=ROOT, capture_output=True, timeout=20, check=False,
     )
     assert result.returncode == code, (manifest, result.returncode, result.stderr)
@@ -98,6 +102,46 @@ def invalid_inputs(folder):
     ]
 
 
+def manifest_byte_limit(folder):
+    def put_unicode_manifest(size):
+        header = "\ufeff" + HEADER.removesuffix("\n") + "\r\n"
+        per_row, extra = divmod(size - len(header.encode()), 1024)
+        rows = []
+        for row in range(1024):
+            prefix, suffix = f"{row}\t巡检🚆é", ".png\t1\t1\n"
+            count, tail = divmod(
+                per_row + (row < extra) - len((prefix + suffix).encode()), 3,
+            )
+            rows.append(prefix + "图" * count + "x" * tail + suffix)
+        path = folder / "manifest.tsv"
+        path.write_bytes((header + "".join(rows)).encode())
+        assert path.stat().st_size == size
+        return path
+
+    rows, _ = invoke(put_unicode_manifest(1_048_576), 1)
+    assert len(rows) == 1024
+    assert all(row["mask"]["issues"] == ["MASK_READ_FAILED"] for row in rows)
+    invoke(put_unicode_manifest(1_048_577), 2, error="MANIFEST_TOO_LARGE line=0")
+
+
+def file_identity_check(folder):
+    good = png(1, 1, [0])
+    (folder / "identity.png").write_bytes(good)
+    (folder / "revision.png").write_bytes(good)
+    (folder / "unchanged.png").write_bytes(good)
+    path = manifest(folder, [
+        "first\tidentity.png\t1\t1\n",
+        "second\trevision.png\t1\t1\n",
+        "third\tunchanged.png\t1\t1\n",
+    ])
+    rows, _ = invoke(path, 1, preload=ROOT / "tests/fd_identity_fixture.cjs")
+    assert rows[0]["mask"]["issues"] == ["MASK_INPUT_CHANGED"]
+    assert rows[0]["mask"]["width"] is None
+    assert rows[1]["mask"]["issues"] == ["MASK_INPUT_CHANGED"]
+    assert rows[1]["mask"]["width"] is None
+    assert rows[2]["mask"]["status"] == "PASS"
+
+
 def independent_batch(folder):
     rng = random.Random(12011)
     rows, truth = [], []
@@ -141,5 +185,7 @@ if __name__ == "__main__":
     examples()
     with tempfile.TemporaryDirectory(prefix="moonmasklint-") as scratch:
         invalid_inputs(Path(scratch))
+        manifest_byte_limit(Path(scratch))
+        file_identity_check(Path(scratch))
         independent_batch(Path(scratch))
     print(f"CLI acceptance passed checks={CHECKS}")

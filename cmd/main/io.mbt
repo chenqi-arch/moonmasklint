@@ -11,31 +11,66 @@ extern "js" fn node_exit(code : Int32) -> Unit =
   #| (code) => { globalThis.process.exitCode = code; }
 
 ///|
-// Result is [one status byte, payload]. An empty relative path reads the
-// manifest itself. A nonempty relative path is resolved under its directory.
+// Capture the canonical directory and its filesystem identity once per batch.
+extern "js" fn node_mask_root(manifest : String) -> FixedArray[String] =
+  #| (manifest) => {
+  #|   const fs = globalThis.process.getBuiltinModule("node:fs");
+  #|   const path = globalThis.process.getBuiltinModule("node:path");
+  #|   try {
+  #|     const folder = fs.realpathSync.native(path.dirname(manifest));
+  #|     const stat = fs.lstatSync(folder, {bigint: true});
+  #|     return stat.isDirectory() ? [folder, String(stat.dev), String(stat.ino)] : [];
+  #|   } catch {
+  #|     return [];
+  #|   }
+  #| }
+
+///|
+// Result is [one status byte, payload]. An empty root reads the explicitly
+// selected manifest. A captured root scopes reads of manifest entries.
 extern "js" fn node_read(
-  manifest : String,
-  relative : String,
+  input : String,
+  root : FixedArray[String],
   limit : Int32,
 ) -> FixedArray[Bytes] =
-  #| (manifest, relative, limit) => {
+  #| (input, root, limit) => {
   #|   const fs = globalThis.process.getBuiltinModule("node:fs");
   #|   const path = globalThis.process.getBuiltinModule("node:path");
   #|   const error = code => [Uint8Array.of(code), new Uint8Array()];
+  #|   const scoped = root.length !== 0;
+  #|   const metadata = {bigint: true};
+  #|   const directoryPrefix = scoped && !root[0].endsWith(path.sep) ? root[0] + path.sep : root[0];
+  #|   // These paths are canonical. Keep their case when testing containment.
+  #|   const inside = file => file !== root[0] && file.startsWith(directoryPrefix);
+  #|   const sameFile = (left, right) =>
+  #|     left.isFile() && right.isFile() && left.ino !== 0n &&
+  #|     left.dev === right.dev && left.ino === right.ino;
   #|   let handle;
   #|   try {
-  #|     let source = manifest;
-  #|     if (relative !== "") {
-  #|       const root = fs.realpathSync(path.dirname(manifest));
-  #|       source = fs.realpathSync(path.resolve(root, relative));
-  #|       const location = path.relative(root, source);
-  #|       if (path.isAbsolute(location) || location === ".." ||
-  #|           location.startsWith(".." + path.sep)) return error(3);
-  #|     }
-  #|     const flags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0);
+  #|     const candidate = scoped ? path.resolve(root[0], input) : input;
+  #|     const source = scoped ? fs.realpathSync.native(candidate) : candidate;
+  #|     if (scoped && !inside(source)) return error(3);
+  #|     const before = scoped ? fs.lstatSync(source, metadata) : null;
+  #|     if (before && !before.isFile()) return error(1);
+  #|     const flags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) |
+  #|       (scoped ? (fs.constants.O_NOFOLLOW ?? 0) : 0);
   #|     handle = fs.openSync(source, flags);
-  #|     const stat = fs.fstatSync(handle);
+  #|     const stat = fs.fstatSync(handle, metadata);
   #|     if (!stat.isFile()) return error(1);
+  #|     if (scoped) {
+  #|       const current = fs.realpathSync.native(candidate);
+  #|       if (!inside(current)) return error(3);
+  #|       const directory = fs.lstatSync(root[0], metadata);
+  #|       if (!directory.isDirectory() || directory.ino === 0n ||
+  #|           String(directory.dev) !== root[1] || String(directory.ino) !== root[2] ||
+  #|           current !== source || !sameFile(before, stat) ||
+  #|           !sameFile(stat, fs.lstatSync(current, metadata))) return error(4);
+  #|       if (globalThis.process.platform === "linux" && fs.existsSync("/proc/self/fd")) {
+  #|         const opened = fs.readlinkSync("/proc/self/fd/" + handle);
+  #|         if (!inside(opened)) return error(3);
+  #|         if (opened !== source) return error(4);
+  #|       }
+  #|     }
   #|     if (stat.size > limit) return error(2);
   #|     let total = 0;
   #|     const slices = [];
@@ -46,6 +81,11 @@ extern "js" fn node_read(
   #|       total += size;
   #|       if (total > limit) return error(2);
   #|       slices.push(block.subarray(0, size));
+  #|     }
+  #|     if (scoped) {
+  #|       const after = fs.fstatSync(handle, metadata);
+  #|       if (stat.size !== after.size || stat.mtimeNs !== after.mtimeNs ||
+  #|           stat.ctimeNs !== after.ctimeNs) return error(4);
   #|     }
   #|     return [Uint8Array.of(0), Buffer.concat(slices, total)];
   #|   } catch {

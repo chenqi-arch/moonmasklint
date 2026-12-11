@@ -7,7 +7,8 @@ priv suberror CliError {
 ///|
 let usage : String =
   #|moon run --target js cmd/main -- lint MANIFEST.tsv --classes 0,1 [--ignore 255]
-  #|Exit 0: pass. Exit 1: samples need review. Exit 2: input or invocation error.
+  #|Exit 0: pass. Exit 1: masks need review (including unreadable or invalid PNGs).
+  #|Exit 2: manifest (including UTF-8), configuration, or invocation error.
 
 ///|
 fn read_policy(args : FixedArray[String]) -> @lint.LabelPolicy raise CliError {
@@ -32,7 +33,7 @@ fn read_policy(args : FixedArray[String]) -> @lint.LabelPolicy raise CliError {
 
 ///|
 fn read_manifest(path : String) -> Array[@lint.Sample] raise CliError {
-  let result = node_read(path, "", @lint.MAX_MANIFEST_BYTES)
+  let result = node_read(path, [], @lint.MAX_MANIFEST_BYTES)
   match result[0][0].to_int() {
     0 => ()
     2 => raise Config("MANIFEST_TOO_LARGE", 0)
@@ -47,15 +48,16 @@ fn read_manifest(path : String) -> Array[@lint.Sample] raise CliError {
 
 ///|
 fn audit_sample(
-  manifest : String,
+  root : FixedArray[String],
   sample : @lint.Sample,
   policy : @lint.LabelPolicy,
 ) -> @lint.MaskReport {
-  let result = node_read(manifest, sample.path, @lint.MAX_MASK_BYTES)
+  let result = node_read(sample.path, root, @lint.MAX_MASK_BYTES)
   match result[0][0].to_int() {
     0 => @lint.audit_mask(result[1][:], sample.width, sample.height, policy)
     2 => @lint.MaskReport::unavailable("MASK_LIMIT")
     3 => @lint.MaskReport::unavailable("MASK_OUTSIDE_ROOT")
+    4 => @lint.MaskReport::unavailable("MASK_INPUT_CHANGED")
     _ => @lint.MaskReport::unavailable("MASK_READ_FAILED")
   }
 }
@@ -70,8 +72,10 @@ fn main {
   try {
     let policy = read_policy(args)
     let path = args[1]
+    let root = node_mask_root(path)
+    guard root.length() == 3 else { raise Config("MANIFEST_READ_FAILED", 0) }
     let entries = read_manifest(path).map(sample => {
-      (sample, audit_sample(path, sample, policy))
+      (sample, audit_sample(root, sample, policy))
     })
     println(@lint.batch_json(entries[:]).stringify())
     node_exit(if entries.all(entry => entry.1.passed()) { 0 } else { 1 })
