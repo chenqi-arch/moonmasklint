@@ -44,9 +44,11 @@ fn safe_relative_path(path : StringView) -> Bool {
 }
 
 ///|
-/// Parse UTF-8-decoded TSV text, keeping the physical source line of each row.
+/// Parse UTF-8-decoded TSV text with a 1 MiB UTF-8 byte limit, keeping the
+/// physical source line of each row. The size includes any BOM and line endings.
 pub fn parse_manifest(text : String) -> Array[Sample] raise ConfigError {
-  guard text.length() <= MAX_MANIFEST_BYTES else {
+  guard text.length() <= MAX_MANIFEST_BYTES &&
+    @utf8.encode(text[:]).length() <= MAX_MANIFEST_BYTES else {
     raise InvalidConfig("MANIFEST_TOO_LARGE", 0)
   }
   let samples : Array[Sample] = []

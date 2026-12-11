@@ -31,3 +31,44 @@ test "row errors name the physical line and malformed paths fail early" {
     assert_eq(result, (code, line))
   }
 }
+
+///|
+fn unicode_manifest_at_size(byte_length : Int32) -> String {
+  let header = "\uFEFFsample_id\tmask_path\twidth\theight\r\n"
+  let row_budget = byte_length - (header.length() + 2)
+  let per_row = row_budget / 1024
+  let extra = row_budget % 1024
+  let text = StringBuilder()
+  text.write_string(header)
+  for row in 0..<1024 {
+    let prefix = row.to_string() + "\t"
+    let suffix = ".png\t1\t1\n"
+    // UTF-8 lengths are independent of the backend's String length.
+    let fixed_path = "巡检🚆é"
+    let budget = per_row + (if row < extra { 1 } else { 0 })
+    let available = budget - prefix.length() - suffix.length() - 12
+    text.write_string(prefix)
+    text.write_string(fixed_path)
+    text.write_string("图".repeat(available / 3))
+    text.write_string("x".repeat(available % 3))
+    text.write_string(suffix)
+  }
+  text.to_string()
+}
+
+///|
+test "the manifest has the same inclusive UTF-8 byte ceiling on each backend" {
+  let at_limit = unicode_manifest_at_size(MAX_MANIFEST_BYTES)
+  assert_eq(@utf8.encode(at_limit[:]).length(), MAX_MANIFEST_BYTES)
+  assert_eq(parse_manifest(at_limit).length(), 1024)
+  let too_large = unicode_manifest_at_size(MAX_MANIFEST_BYTES + 1)
+  assert_eq(@utf8.encode(too_large[:]).length(), MAX_MANIFEST_BYTES + 1)
+  assert_true(too_large.length() < MAX_MANIFEST_BYTES)
+  let verdict = try {
+    ignore(parse_manifest(too_large))
+    ("UNEXPECTED_PASS", 0)
+  } catch {
+    InvalidConfig(code, line) => (code, line)
+  }
+  assert_eq(verdict, ("MANIFEST_TOO_LARGE", 0))
+}
