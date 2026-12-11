@@ -1,6 +1,7 @@
 import {
   "gaato/png",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 supported_targets = "wasm + js"
