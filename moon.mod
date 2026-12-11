@@ -11,3 +11,7 @@ license = "Apache-2.0"
 preferred_target = "wasm"
 
 description = "Audit semantic segmentation PNG masks using their stored class IDs"
+
+import {
+  "gaato/png@0.1.3",
+}

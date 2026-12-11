@@ -1,4 +1,5 @@
 import {
+  "gaato/png",
   "moonbitlang/core/debug",
 }
 
