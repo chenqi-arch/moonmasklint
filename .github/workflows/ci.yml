@@ -1,0 +1,42 @@
+name: MoonMaskLint CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Install official MoonBit toolchain
+        run: |
+          set -euo pipefail
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Record toolchain and synchronize dependencies
+        run: |
+          moon version --all
+          moon update
+      - name: Format
+        run: moon fmt --check
+      - name: Check, build and test Wasm
+        run: |
+          moon check --target wasm --deny-warn
+          moon build --target wasm --deny-warn
+          moon test --target wasm --deny-warn
+      - name: Check, build and test JavaScript
+        run: |
+          moon check --target js --deny-warn
+          moon build --target js --deny-warn
+          moon test --target js --deny-warn
+      - name: Verify three example deliveries and independent mask counts
+        run: python3 tests/verify_cli.py
