@@ -1,0 +1,7 @@
+import {
+  "chenqi-arch/moonmasklint" @lint,
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "js"
