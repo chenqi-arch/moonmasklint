@@ -33,7 +33,7 @@ fn chunk_tag(input : BytesView, offset : Int32, tag : Bytes) -> Bool {
 }
 
 ///|
-fn check_static_png(input : BytesView) -> Unit raise DecodeError {
+fn palette_limit(input : BytesView) -> Int32 raise DecodeError {
   guard input.length() <= MAX_MASK_BYTES else { raise MaskLimit }
   guard input.length() >= 33 &&
     @png.is_signature(input) &&
@@ -52,6 +52,8 @@ fn check_static_png(input : BytesView) -> Unit raise DecodeError {
   guard input[24] == b'\x08' && (input[25] == b'\x00' || input[25] == b'\x03') else {
     raise UnsupportedPng
   }
+  let indexed = input[25] == b'\x03'
+  let mut entries = if indexed { 0 } else { 256 }
   let mut offset = 8
   while input.length() - offset >= 12 {
     let length = u32_be(input, offset)
@@ -64,10 +66,17 @@ fn check_static_png(input : BytesView) -> Unit raise DecodeError {
       chunk_tag(input, tag_offset, b"fdAT") {
       raise UnsupportedPng
     }
+    if indexed && chunk_tag(input, tag_offset, b"PLTE") {
+      guard length >= 3L && length <= 768L && length % 3L == 0L else {
+        raise InvalidPng
+      }
+      entries = length.to_int() / 3
+    }
     offset += length.to_int() + 12
     if chunk_tag(input, tag_offset, b"IEND") {
       guard length == 0L && offset == input.length() else { raise InvalidPng }
-      return
+      guard entries > 0 else { raise InvalidPng }
+      return entries
     }
   }
   raise InvalidPng
@@ -75,8 +84,15 @@ fn check_static_png(input : BytesView) -> Unit raise DecodeError {
 
 ///|
 fn decode_label_png(input : BytesView) -> @png.Image raise DecodeError {
-  check_static_png(input)
-  @png.decode(input, max_output=MAX_PIXELS) catch {
+  let entries = palette_limit(input)
+  let image = @png.decode(input, max_output=MAX_PIXELS) catch {
     _ => raise InvalidPng
   }
+  // The decoder intentionally preserves out-of-table palette indices too.
+  if entries < 256 {
+    for label in image.pixels {
+      guard label.to_int() < entries else { raise InvalidPng }
+    }
+  }
+  image
 }
