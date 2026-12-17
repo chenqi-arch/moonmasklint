@@ -6,13 +6,15 @@ priv suberror CliError {
 
 ///|
 let usage : String =
-  #|moon run --target js cmd/main -- lint MANIFEST.tsv --classes 0,1 [--ignore 255]
+  #|moon run --target js cmd/main -- (lint|repairs) MANIFEST.tsv --classes 0,1 [--ignore 255]
+  #|lint: full JSON. repairs: TSV with only samples needing review.
   #|Exit 0: pass. Exit 1: masks need review (including unreadable or invalid PNGs).
   #|Exit 2: manifest (including UTF-8), configuration, or invocation error.
 
 ///|
 fn read_policy(args : FixedArray[String]) -> @lint.LabelPolicy raise CliError {
-  guard (args.length() == 4 || args.length() == 6) && args[0] == "lint" else {
+  guard (args.length() == 4 || args.length() == 6) &&
+    (args[0] == "lint" || args[0] == "repairs") else {
     raise Usage
   }
   let mut classes = None
@@ -77,7 +79,11 @@ fn main {
     let entries = read_manifest(path).map(sample => {
       (sample, audit_sample(root, sample, policy))
     })
-    println(@lint.batch_json(entries[:]).stringify())
+    if args[0] == "repairs" {
+      println(@lint.repair_tsv(entries[:]))
+    } else {
+      println(@lint.batch_json(entries[:]).stringify())
+    }
     node_exit(if entries.all(entry => entry.1.passed()) { 0 } else { 1 })
   } catch {
     Usage => {

@@ -20,12 +20,12 @@ CHECKS = 0
 
 def invoke(
     manifest, code, options=("--classes", "0,1", "--ignore", "255"), error=None, *,
-    preload=None,
+    preload=None, command="lint",
 ):
     global CHECKS
     node_options = ["--require", str(preload)] if preload else []
     result = subprocess.run(
-        ["node", *node_options, str(CLI), "lint", str(manifest), *options],
+        ["node", *node_options, str(CLI), command, str(manifest), *options],
         cwd=ROOT, capture_output=True, timeout=20, check=False,
     )
     assert result.returncode == code, (manifest, result.returncode, result.stderr)
@@ -34,6 +34,13 @@ def invoke(
         assert not result.stdout and error.encode() in result.stderr, result
         return None, b""
     assert not result.stderr, result.stderr
+    if command == "repairs":
+        lines = result.stdout.decode("utf-8").splitlines()
+        assert lines[0] == (
+            "sample_id\tmanifest_line\tmask_path\tissues\texpected_width\t"
+            "expected_height\twidth\theight\tfirst_row\tfirst_column\tfirst_label"
+        )
+        return [line.split("\t") for line in lines[1:]], result.stdout
     report = json.loads(result.stdout)
     assert report["schema"] == "moonmasklint.audit.v1"
     assert report["status"] == ("PASS" if code == 0 else "REVIEW")
@@ -52,6 +59,7 @@ def manifest(folder, rows):
 
 def examples():
     palette = ROOT / "examples/palette/manifest.tsv"
+    assert invoke(palette, 0, command="repairs")[0] == []
     rows, output = invoke(palette, 0)
     assert rows[0]["mask"]["classes"] == [{"label": 0, "pixels": 2}, {"label": 1, "pixels": 2}]
     assert rows[0]["mask"]["ignored_pixels"] == 2
@@ -79,6 +87,7 @@ def invalid_inputs(folder):
     invoke(path, 2, error="DUPLICATE_SAMPLE line=3")
     path.write_bytes(HEADER.encode() + b"\xff")
     invoke(path, 2, error="INVALID_UTF8")
+    invoke(path, 2, error="INVALID_UTF8", command="repairs")
     with path.open("wb") as handle:
         handle.truncate(1_048_577)
     invoke(path, 2, error="MANIFEST_TOO_LARGE")
@@ -100,6 +109,12 @@ def invalid_inputs(folder):
         ["MASK_READ_FAILED"], ["INVALID_PNG"], ["UNSUPPORTED_PNG"], ["MASK_LIMIT"],
         ["INVALID_PNG"], [],
     ]
+
+    repairs, _ = invoke(path, 1, command="repairs")
+    assert [row[0] for row in repairs] == files[:-1]
+    assert all(row[6:] == [""] * 5 for row in repairs)
+    assert repairs[0][3] == "MASK_READ_FAILED"
+    assert repairs[1][3] == "INVALID_PNG"
 
 
 def manifest_byte_limit(folder):
@@ -145,10 +160,12 @@ def file_identity_check(folder):
 def independent_batch(folder):
     rng = random.Random(12011)
     rows, truth = [], []
-    for i in range(96):
+    for i in range(512):
         w, h = rng.randrange(3, 20), rng.randrange(2, 15)
         labels = rng.choices([0, 1, 2, 7, 255], k=w * h)
-        if i % 8 == 0:
+        if i % 8 in (2, 3):
+            labels = [label if label != 7 else 1 for label in labels]
+        if i % 8 in (0, 1):
             labels = [255] * (w * h)
         palette = bytes([31, 63, 95] * 256) if i % 2 == 0 else None
         file = f"sample-{i}.png"
@@ -160,6 +177,7 @@ def independent_batch(folder):
     flags = ("--classes", "0,1,2", "--ignore", "255")
     reports, output = invoke(path, 1, flags)
     assert invoke(path, 1, flags)[1] == output
+    expected_repairs = []
     for index, (row, (w, h, wrong_size, labels)) in enumerate(zip(reports, truth, strict=True)):
         assert row["sample_id"] == f"id-{index}" and row["manifest_line"] == index + 2
         mask = row["mask"]
@@ -178,7 +196,19 @@ def independent_batch(folder):
         assert mask["first_unknown"] == (
             None if first is None else dict(row=first // w, column=first % w, label=7)
         )
-    print("Independent counts and diagnostics passed for 96 synthetic masks")
+        assert row["mask_path"] == f"sample-{index}.png"
+        assert (row["expected_width"], row["expected_height"]) == (w + wrong_size, h)
+        assert mask["status"] == ("REVIEW" if issues else "PASS")
+        if issues:
+            position = ["", "", ""] if first is None else [str(first // w), str(first % w), "7"]
+            expected_repairs.append([
+                f"id-{index}", str(index + 2), f"sample-{index}.png", ",".join(issues),
+                str(w + wrong_size), str(h), str(w), str(h), *position,
+            ])
+    repairs, tsv = invoke(path, 1, flags, command="repairs")
+    assert repairs == expected_repairs
+    assert invoke(path, 1, flags, command="repairs")[1] == tsv
+    print(f"Independent JSON and TSV checks passed: {len(truth)} masks, {len(repairs)} repairs")
 
 
 if __name__ == "__main__":
