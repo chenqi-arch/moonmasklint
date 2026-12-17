@@ -17,6 +17,14 @@ fn repair_cell(value : String) -> String {
       '\n' => out.write_string("\\n")
       '\\' => out.write_string("\\\\")
       '"' => out.write_string("\\x22")
+      '\u000B' => out.write_string("\\u000B")
+      '\u000C' => out.write_string("\\u000C")
+      '\u001C' => out.write_string("\\u001C")
+      '\u001D' => out.write_string("\\u001D")
+      '\u001E' => out.write_string("\\u001E")
+      '\u0085' => out.write_string("\\u0085")
+      '\u2028' => out.write_string("\\u2028")
+      '\u2029' => out.write_string("\\u2029")
       _ => out.write_char(ch)
     }
   }

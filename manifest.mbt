@@ -11,7 +11,12 @@ pub(all) struct Sample {
 fn has_control(text : StringView) -> Bool {
   for char in text {
     let code = char.to_int()
-    if code < 32 || code == 127 || code == 0xfeff {
+    if code < 32 ||
+      code == 127 ||
+      code == 0x85 ||
+      code == 0x2028 ||
+      code == 0x2029 ||
+      code == 0xfeff {
       return true
     }
   }

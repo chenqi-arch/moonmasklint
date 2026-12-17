@@ -34,3 +34,24 @@ test "unreadable samples preserve columns and escape spreadsheet-sensitive text"
   )
   assert_eq(repair_cell("a\tb\nc\r\"\\d"), "a\\tb\\nc\\r\\x22\\\\d")
 }
+
+///|
+test "manual samples and issues cannot introduce extra TSV records" {
+  let sample : Sample = {
+    id: "a\u0085b",
+    path: "c\u2028d.png",
+    width: 1,
+    height: 1,
+    line: 2,
+  }
+  let entries = [(sample, MaskReport::unavailable("a\u2029b"))]
+  assert_true(
+    repair_tsv(entries[:]).contains(
+      "\na\\u0085b\t2\tc\\u2028d.png\ta\\u2029b\t",
+    ),
+  )
+  assert_eq(
+    repair_cell("\u000B\u000C\u001C\u001D\u001E"),
+    "\\u000B\\u000C\\u001C\\u001D\\u001E",
+  )
+}

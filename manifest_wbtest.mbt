@@ -72,3 +72,23 @@ test "the manifest has the same inclusive UTF-8 byte ceiling on each backend" {
   }
   assert_eq(verdict, ("MANIFEST_TOO_LARGE", 0))
 }
+
+///|
+test "reject Unicode line separators in both text columns" {
+  let header = "sample_id\tmask_path\twidth\theight\nok\tok.png\t1\t1\n"
+  for mark in ["\u0085", "\u2028", "\u2029"] {
+    for
+      (row, expected) in [
+        ("a\{mark}b\tx.png\t1\t1", "BAD_SAMPLE_ID"),
+        ("a\tx\{mark}y.png\t1\t1", "BAD_PATH"),
+      ] {
+      let result = try {
+        ignore(parse_manifest(header + row))
+        ("PASSED", 0)
+      } catch {
+        InvalidConfig(code, line) => (code, line)
+      }
+      assert_eq(result, (expected, 3))
+    }
+  }
+}

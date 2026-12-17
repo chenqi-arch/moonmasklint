@@ -40,7 +40,9 @@ def invoke(
             "sample_id\tmanifest_line\tmask_path\tissues\texpected_width\t"
             "expected_height\twidth\theight\tfirst_row\tfirst_column\tfirst_label"
         )
-        return [line.split("\t") for line in lines[1:]], result.stdout
+        rows = [line.split("\t") for line in lines[1:]]
+        assert all(len(row) == 11 for row in rows)
+        return rows, result.stdout
     report = json.loads(result.stdout)
     assert report["schema"] == "moonmasklint.audit.v1"
     assert report["status"] == ("PASS" if code == 0 else "REVIEW")
@@ -115,6 +117,20 @@ def invalid_inputs(folder):
     assert all(row[6:] == [""] * 5 for row in repairs)
     assert repairs[0][3] == "MASK_READ_FAILED"
     assert repairs[1][3] == "INVALID_PNG"
+
+
+def unicode_rows(folder):
+    valid = "巡检一\t正常.png\t1\t1\n"
+    for mark in ("\u0085", "\u2028", "\u2029"):
+        for row, error in (
+            (f"a{mark}b\tx.png\t1\t1\n", "BAD_SAMPLE_ID"),
+            (f"a\tx{mark}y.png\t1\t1\n", "BAD_PATH"),
+        ):
+            path = manifest(folder, [valid, row])
+            for command in ("lint", "repairs"):
+                invoke(path, 2, error=f"{error} line=3", command=command)
+    rows, _ = invoke(manifest(folder, [valid]), 1, command="repairs")
+    assert rows == [["巡检一", "2", "正常.png", "MASK_READ_FAILED", "1", "1", "", "", "", "", ""]]
 
 
 def image_boundaries(folder):
@@ -234,12 +250,17 @@ def independent_batch(folder):
                 str(w + wrong_size), str(h), str(w), str(h), *position,
             ])
     repairs, tsv = invoke(path, 1, flags, command="repairs")
+    assert len(truth) == len(reports) == 512
+    assert len(repairs) == 394
+    assert sum(row["mask"]["status"] == "PASS" for row in reports) == 118
     assert repairs == expected_repairs
     assert invoke(path, 1, flags, command="repairs")[1] == tsv
     print(f"Independent JSON and TSV checks passed: {len(truth)} masks, {len(repairs)} repairs")
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run verification without Python optimization")
     examples()
     with tempfile.TemporaryDirectory(prefix="moonmasklint-") as scratch:
         invalid_inputs(Path(scratch))
@@ -247,4 +268,7 @@ if __name__ == "__main__":
         manifest_byte_limit(Path(scratch))
         file_identity_check(Path(scratch))
         independent_batch(Path(scratch))
+        assert CHECKS == 23, CHECKS
+        unicode_rows(Path(scratch))
+    assert CHECKS == 36, CHECKS
     print(f"CLI acceptance passed checks={CHECKS}")
