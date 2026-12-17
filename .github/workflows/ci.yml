@@ -38,5 +38,9 @@ jobs:
           moon check --target js --deny-warn
           moon build --target js --deny-warn
           moon test --target js --deny-warn
-      - name: Verify three example deliveries and independent mask counts
+      - name: Verify 512 masks and repair rows
         run: python3 tests/verify_cli.py
+      - name: Test the README against the package archive
+        run: |
+          moon package --list
+          python3 tests/verify_consumer.py
