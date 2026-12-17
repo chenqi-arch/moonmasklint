@@ -3,6 +3,8 @@ name: MoonMaskLint CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
   pull_request:
 
 permissions:
@@ -44,3 +46,6 @@ jobs:
         run: |
           moon package --list
           python3 tests/verify_consumer.py
+      - name: Verify published Mooncakes module from a fresh consumer
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: python3 tests/verify_consumer.py --published

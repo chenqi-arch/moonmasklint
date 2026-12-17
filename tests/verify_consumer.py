@@ -1,5 +1,6 @@
 """Run the exact README example in a fresh module using the zip or registry."""
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -28,6 +29,8 @@ def verify(folder, published):
     dependency = f"{MODULE}@{VERSION}"
     assert f"moon add {dependency}" in README
     if published:
+        if os.environ.get("GITHUB_REF_TYPE") == "tag":
+            assert os.environ["GITHUB_REF_NAME"] == f"v{VERSION}"
         run(consumer, "add", dependency)
     else:
         archive = ROOT / "_build/publish" / f"chenqi-arch-moonmasklint-{VERSION}.zip"
@@ -43,13 +46,20 @@ def verify(folder, published):
     if published:
         installed = consumer / ".mooncakes" / MODULE
         assert f'version = "{VERSION}"' in (installed / "moon.mod").read_text()
-        for source in [*ROOT.glob("*.mbt"), ROOT / "README.md", ROOT / "LICENSE"]:
+        files = [*ROOT.glob("*.mbt"), *ROOT.glob("cmd/main/*.mbt")]
+        files.extend(ROOT / name for name in (
+            "README.md", "LICENSE", "moon.pkg", "cmd/main/moon.pkg", "docs/acceptance.md",
+        ))
+        for source in files:
+            relative = source.relative_to(ROOT)
             local = source.read_text(encoding="utf-8")
-            assert local == (installed / source.name).read_text(encoding="utf-8"), source.name
+            assert local == (installed / relative).read_text(encoding="utf-8"), relative
     print(f"Verified {dependency} consumer on Wasm and JS (published={published})")
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run verification without Python optimization")
     parser = argparse.ArgumentParser()
     parser.add_argument("--published", action="store_true")
     with tempfile.TemporaryDirectory(prefix="mask-consumer-") as scratch:
