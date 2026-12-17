@@ -117,6 +117,34 @@ def invalid_inputs(folder):
     assert repairs[1][3] == "INVALID_PNG"
 
 
+def image_boundaries(folder):
+    gray = png(1, 1, [0])
+    indexed = png(1, 1, [0], bytes(3))
+    palette = chunk(b"PLTE", bytes(3))
+    data = indexed[33 + len(palette):-12]
+    cases = {
+        "extra-palette": gray[:33] + palette + gray[33:],
+        "duplicate": indexed[:33] + palette + indexed[33:],
+        "late-palette": indexed[:33] + data + palette + indexed[-12:],
+        "trailing": gray + b"x",
+    }
+    rows = []
+    for name, payload in cases.items():
+        (folder / f"{name}.png").write_bytes(payload)
+        rows.append(f"{name}\t{name}.png\t1\t1\n")
+    for height in (2048, 2049):
+        head = struct.pack(">IIBBBBB", 8192, height, 8, 0, 0, 0, 0)
+        compressed = zlib.compress(bytes(8193 * height))
+        payload = gray[:8] + chunk(b"IHDR", head) + chunk(b"IDAT", compressed) + gray[-12:]
+        (folder / f"{height}.png").write_bytes(payload)
+        rows.append(f"height-{height}\t{height}.png\t8192\t2048\n")
+    results, _ = invoke(manifest(folder, rows), 1)
+    assert [row["mask"]["issues"] for row in results] == (
+        [["INVALID_PNG"]] * len(cases) + [[], ["MASK_LIMIT"]]
+    )
+    assert results[-2]["mask"]["classes"] == [{"label": 0, "pixels": 16777216}]
+
+
 def manifest_byte_limit(folder):
     def put_unicode_manifest(size):
         header = "\ufeff" + HEADER.removesuffix("\n") + "\r\n"
@@ -215,6 +243,7 @@ if __name__ == "__main__":
     examples()
     with tempfile.TemporaryDirectory(prefix="moonmasklint-") as scratch:
         invalid_inputs(Path(scratch))
+        image_boundaries(Path(scratch))
         manifest_byte_limit(Path(scratch))
         file_identity_check(Path(scratch))
         independent_batch(Path(scratch))

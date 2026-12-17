@@ -54,6 +54,7 @@ fn palette_limit(input : BytesView) -> Int32 raise DecodeError {
   }
   let indexed = input[25] == b'\x03'
   let mut entries = if indexed { 0 } else { 256 }
+  let mut saw_data = false
   let mut offset = 8
   while input.length() - offset >= 12 {
     let length = u32_be(input, offset)
@@ -66,16 +67,21 @@ fn palette_limit(input : BytesView) -> Int32 raise DecodeError {
       chunk_tag(input, tag_offset, b"fdAT") {
       raise UnsupportedPng
     }
-    if indexed && chunk_tag(input, tag_offset, b"PLTE") {
+    if chunk_tag(input, tag_offset, b"PLTE") {
+      guard indexed && entries == 0 && !saw_data else { raise InvalidPng }
       guard length >= 3L && length <= 768L && length % 3L == 0L else {
         raise InvalidPng
       }
       entries = length.to_int() / 3
     }
+    if chunk_tag(input, tag_offset, b"IDAT") {
+      guard entries > 0 else { raise InvalidPng }
+      saw_data = true
+    }
     offset += length.to_int() + 12
     if chunk_tag(input, tag_offset, b"IEND") {
       guard length == 0L && offset == input.length() else { raise InvalidPng }
-      guard entries > 0 else { raise InvalidPng }
+      guard saw_data else { raise InvalidPng }
       return entries
     }
   }
