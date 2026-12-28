@@ -165,8 +165,8 @@ pub fn dataset_json(
       "masks": @json.to_json(item.files.masks),
       "expected": expected,
       "manifest_line": optional_int(item.line),
-      "duplicate_image_of": @json.to_json(item.duplicate_image_of),
-      "duplicate_mask_of": @json.to_json(item.duplicate_mask_of),
+      "duplicate_image_of": optional_id(item.duplicate_image_of),
+      "duplicate_mask_of": optional_id(item.duplicate_mask_of),
       "mask": item.mask.to_json(),
     })
   }
@@ -181,5 +181,13 @@ pub fn dataset_json(
     ),
     "summary": stats.to_json(),
     "results": Json::array(rows),
+  }
+}
+
+///|
+fn optional_id(id : String?) -> Json {
+  match id {
+    None => Json::null()
+    Some(value) => Json::string(value)
   }
 }

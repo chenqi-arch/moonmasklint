@@ -12,12 +12,15 @@ extern "js" fn node_exit(code : Int32) -> Unit =
 
 ///|
 // Capture the canonical directory and its filesystem identity once per batch.
-extern "js" fn node_mask_root(manifest : String) -> FixedArray[String] =
-  #| (manifest) => {
+extern "js" fn node_root(
+  input : String,
+  directory : Bool,
+) -> FixedArray[String] =
+  #| (input, directory) => {
   #|   const fs = globalThis.process.getBuiltinModule("node:fs");
   #|   const path = globalThis.process.getBuiltinModule("node:path");
   #|   try {
-  #|     const folder = fs.realpathSync.native(path.dirname(manifest));
+  #|     const folder = fs.realpathSync.native(directory ? input : path.dirname(input));
   #|     const stat = fs.lstatSync(folder, {bigint: true});
   #|     return stat.isDirectory() ? [folder, String(stat.dev), String(stat.ino)] : [];
   #|   } catch {
@@ -105,4 +108,61 @@ extern "js" fn decode_utf8(data : Bytes) -> String =
   #|   } catch {
   #|     return "";
   #|   }
+  #| }
+
+///|
+// Enumerate only regular input files. Abort on ambiguous names or links
+// instead of silently reporting a partial dataset as complete.
+extern "js" fn list_files(
+  root : String,
+  masks : Bool,
+  limit : Int32,
+) -> FixedArray[String] =
+  #| (root, masks, limit) => {
+  #|   const fs = process.getBuiltinModule("node:fs");
+  #|   const path = process.getBuiltinModule("node:path");
+  #|   const files = [""];
+  #|   const stack = [""];
+  #|   let visited = 0;
+  #|   try {
+  #|     while (stack.length) {
+  #|       const prefix = stack.pop();
+  #|       const current = path.join(root, prefix);
+  #|       if (fs.realpathSync.native(current) !== current) return ["UNSTABLE_DIRECTORY"];
+  #|       const dir = fs.opendirSync(current);
+  #|       try {
+  #|         for (let entry; (entry = dir.readSync()) !== null;) {
+  #|           if (++visited > limit * 8) return ["DIRECTORY_LIMIT"];
+  #|           const name = entry.name;
+  #|           const relative = prefix ? prefix + "/" + name : name;
+  #|           if (relative.length > 512 || name.includes("\\") || name.includes("\ufffd"))
+  #|             return ["BAD_PATH"];
+  #|           if (entry.isSymbolicLink()) return ["LINK_IN_DATASET"];
+  #|           if (entry.isDirectory()) stack.push(relative);
+  #|           else if (entry.isFile() && (/\.(bmp|gif|webp|tiff?)$/i.test(name) ||
+  #|                    (masks && /\.jpe?g$/i.test(name)))) return ["UNSUPPORTED_IMAGE_FILE"];
+  #|           else if (entry.isFile() && (masks ? /\.png$/i : /\.(jpe?g|png)$/i).test(name)) {
+  #|             if (files.length > limit) return ["TOO_MANY_SAMPLES"];
+  #|             files.push(relative);
+  #|           }
+  #|         }
+  #|       } finally { dir.closeSync(); }
+  #|     }
+  #|     return files;
+  #|   } catch { return ["DIRECTORY_READ_FAILED"]; }
+  #| }
+
+///|
+extern "js" fn file_digest(bytes : Bytes) -> String =
+  #| bytes => process.getBuiltinModule("node:crypto").createHash("sha256").update(bytes).digest("hex")
+
+///|
+extern "js" fn roots_overlap(a : String, b : String) -> Bool =
+  #| (a, b) => {
+  #|   const path = process.getBuiltinModule("node:path");
+  #|   const contains = (parent, child) => {
+  #|     const rel = path.relative(parent, child);
+  #|     return !path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + path.sep);
+  #|   };
+  #|   return contains(a,b) || contains(b,a);
   #| }

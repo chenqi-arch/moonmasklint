@@ -55,3 +55,16 @@ if __name__ == "__main__":
         ("void", "void.png", (2, 2), png(2, 2, [255] * 4)),
         ("background", "background.png", (2, 2), png(2, 2, [0] * 4)),
     ])
+
+    # Tiny synthetic directory delivery with one valid pair, one cropped
+    # mask, a missing mask, and an orphan from another collection.
+    images = ROOT / "delivery/images"
+    masks = ROOT / "delivery/masks"
+    images.mkdir(parents=True, exist_ok=True)
+    masks.mkdir(parents=True, exist_ok=True)
+    (images / "lane.png").write_bytes(png(3, 2, [10, 11, 12, 13, 14, 15]))
+    (images / "crop.png").write_bytes(png(4, 2, list(range(8))))
+    (images / "missing.png").write_bytes(png(1, 1, [70]))
+    (masks / "lane_mask.png").write_bytes(png(3, 2, [0, 1, 1, 0, 255, 0], palette))
+    (masks / "crop_mask.png").write_bytes(png(2, 2, [0, 7, 1, 0]))
+    (masks / "orphan_mask.png").write_bytes(png(1, 1, [1]))
