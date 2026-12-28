@@ -25,7 +25,7 @@ fn has_control(text : StringView) -> Bool {
 
 ///|
 fn safe_relative_path(path : StringView) -> Bool {
-  if path.length() > 512 || !path.has_suffix(".png") || has_control(path) {
+  if path.length() > 512 || has_control(path) {
     return false
   }
   for char in path {
@@ -97,7 +97,8 @@ pub fn parse_manifest(text : String) -> Array[Sample] raise ConfigError {
     guard !ids.contains(name) else {
       raise InvalidConfig("DUPLICATE_SAMPLE", line)
     }
-    guard safe_relative_path(fields[1]) else {
+    guard fields[1].to_lower().has_suffix(".png") &&
+      safe_relative_path(fields[1]) else {
       raise InvalidConfig("BAD_PATH", line)
     }
     let width = decimal(fields[2], MAX_SIDE, "BAD_SIZE", line)
