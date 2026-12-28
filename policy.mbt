@@ -6,8 +6,9 @@ priv enum LabelRole {
 }
 
 ///|
-pub struct LabelPolicy {
-  priv roles : FixedArray[LabelRole]
+/// Opaque policy. Construction goes through parse to validate every label.
+struct LabelPolicy {
+  roles : FixedArray[LabelRole]
 }
 
 ///|
