@@ -48,7 +48,7 @@ def verify(folder, published):
         assert f'version = "{VERSION}"' in (installed / "moon.mod").read_text()
         files = [*ROOT.glob("*.mbt"), *ROOT.glob("cmd/main/*.mbt")]
         files.extend(ROOT / name for name in (
-            "README.md", "LICENSE", "moon.pkg", "cmd/main/moon.pkg", "docs/acceptance.md",
+            "README.md", "LICENSE", "moon.pkg", "cmd/main/moon.pkg", "docs/acceptance.md", "tests/verify_dataset.py", "tests/verify_pennfudan.py",
         ))
         for source in files:
             relative = source.relative_to(ROOT)

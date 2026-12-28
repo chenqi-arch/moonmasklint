@@ -1,6 +1,6 @@
 name = "chenqi-arch/moonmasklint"
 
-version = "0.1.1"
+version = "0.2.0"
 
 readme = "README.md"
 
@@ -10,7 +10,7 @@ license = "Apache-2.0"
 
 preferred_target = "wasm"
 
-description = "Audit semantic segmentation PNG masks using their stored class IDs"
+description = "Pair semantic segmentation datasets, audit PNG label IDs and export JSON, repair TSV or offline HTML"
 
 import {
   "gaato/png@0.1.3",

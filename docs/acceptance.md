@@ -1,6 +1,6 @@
 # MoonMaskLint 可靠性测试与验收
 
-在仓库根目录运行 README 的检查、构建和测试命令。库用两种目标验证，命令行验收直接执行构建出的 JS。样例及测试数据均为人工构造。
+在仓库根目录运行 README 的检查、构建和测试命令。库用两种目标验证，命令行验收直接执行构建出的 JS。仓库样例及常规 CI 测试均使用合成数据，文末另列真实数据复验步骤。
 
 | 用例 | 通过条件 | 复现 |
 | --- | --- | --- |
@@ -27,4 +27,26 @@ moon run --target js cmd/main -- lint examples/void/manifest.tsv --classes 0,1 -
 3. `moon package --list` 后执行 `python tests/verify_consumer.py`，从打包归档创建临时工作区，在独立模块运行 README 的库示例。正式发布后运行 `python tests/verify_consumer.py --published` 从 Mooncakes 安装指定版本，两种后端的示例测试均须通过。
 
 4. 对三种换行符 U+0085、U+2028、U+2029 分别放入样本 ID 和路径，两个命令均应在第 3 行拒绝清单，退出 2 且标准输出为空。普通中文记录应保持一行 11 列。直接构造的库记录会对换行符转义。
-5. main 推送和拉取请求验证本地归档。正式发布后推送与版本一致的 v 标签，CI 额外执行 `python3 tests/verify_consumer.py --published`，在新模块安装线上包并核对版本、库与命令行源码、包声明、说明文档及许可证。也可以在 Actions 手动运行该流程复验已发布版本。
+5. main 推送和拉取请求验证本地归档。正式发布后推送与版本一致的 v 标签，CI 额外执行 `python tests/verify_consumer.py --published`，在新模块安装线上包并核对版本、库与命令行源码、包声明、说明文档及许可证。也可以在 Actions 手动运行该流程复验已发布版本。
+
+## 0.2.0 目录与统计验收
+
+执行 README 的构建与测试命令。Windows、Linux 和 macOS 的 CI 各自检查 Wasm、JS 普通及 Release 模式。保留 0.1.1 的 36 次 CLI 检查与 512 张对照。新脚本另做以下验收。
+
+- `python tests/verify_dataset.py` 核对四组目录示例、重复内容和同名冲突、缺失文件、中文嵌套路径、清单回读、异常头、页面转义及复核比例。成功批次生成的清单可直接交给本版的 lint 和 repairs 命令。失败批次的 `manifest` 必须无标准输出。
+- `moon build --target js --release --deny-warn` 后执行 `python tests/verify_dataset.py --release`。两种模式各自使用相同的四个固定种子、共 256 张图。其中 192 张合法、64 张随机截断。正序与倒序均按原始像素独立检查类别总量、出现张数、忽略和异常像素数、总像素守恒。字节损坏不会被计为有效图片。
+- MoonBit 单元测试另覆盖 4,294,967,296 像素累计、缺少测量值时的比例、JPEG 截断、同名候选保留与脚本字符转义。
+
+## 真实数据复现
+
+从[宾夕法尼亚大学 Penn-Fudan 数据页](https://www.cis.upenn.edu/~jshi/ped_html/)下载原始 [PennFudanPed.zip](https://www.cis.upenn.edu/~jshi/ped_html/PennFudanPed.zip)。本仓库仅提供校验脚本，数据留在本机。引用 Wang、Shi、Song 和 Shen，Object Detection Combining Recognition and Segmentation，ACCV 2007。归档 SHA-256 为 `9095a9613c95586f1c7f2a327d454833d16e0f5e17e5f83d35027ffd315b48e2`。
+
+```text
+moon build --target js
+python -m pip install Pillow
+python tests/verify_pennfudan.py /path/to/PennFudanPed.zip
+```
+
+使用 PNGImages 的原图和 PedMasks 的 170 张原始掩膜。第一遍保留各图实例编号 0–8，仅检查编号保真。第二遍将非零编号合并为行人类 1，与背景 0 构成二类语义掩膜。两遍使用同一批原图。Pillow 离线读取原图宽高、原标注直方图，独立计算期望值，再与 CLI 逐样本、逐类和汇总比对。
+
+本地复验两遍各 170 组、33,779,178 个像素，其中前景 5,822,482 个，背景 27,956,696 个，逐项相符。该结果验证文件配对、尺寸读取和编号计数。它不衡量人工标注质量，也不代表大规模生产环境性能。此项需单独下载数据，在常规 CI 之外运行。
