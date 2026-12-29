@@ -37,7 +37,24 @@ moon run --target js cmd/main -- summary examples/crop/manifest.tsv --classes 0,
 - `summary` 和 `html` 以清单为准，不遍历目录查重。`review_fraction` 分母为样本组数，每组只计一次。`pixel_fraction` 分母为所有已解码像素，含尺寸异常、忽略值和非法类号。分母为零时 JSON 比例为 0，网页显示横线。类别表包含零出现的合法类。HTML 不引入脚本或远程资源。
 - 以原图文件头的存储宽高为准，检查 PNG 的 IHDR 校验值及 JPEG 段长度，不应用 EXIF 旋转或验证全部原图像素。原图与掩膜各限 24 MiB/文件，单边最多 8192 像素，每张最多 16,777,216 像素。每侧最多 4096 个候选、32768 个目录项，合并后最多 4096 组。目录重叠、内部符号链接、BMP/GIF/WebP/TIFF 或掩膜侧 JPEG 会报错。其他无关扩展名跳过。
 
-### 生成清单后交给标注人员
+### 直接导出目录返修表
+
+交付验收时先扫描目录。以下示例预期退出 1，得到 3 条返修记录。标注人员修好后重跑相同命令，退出 0 且只有表头即表示本次检查通过。退出 2 代表输入或参数有误，不能据此收货。
+
+~~~text
+moon run --target js cmd/main -- scan examples/delivery/images examples/delivery/masks --mask-suffix _mask --classes 0,1 --ignore 255 --format repairs > directory-repairs.tsv
+~~~
+
+每个需复核样本占一行。前 11 列沿用清单返修表，目录模式没有清单行号，缺失或有多个候选时单个掩膜路径留空。新增的 `image_paths_json`、`mask_paths_json` 保留全部候选相对路径，按制表符分列后作为 JSON 数组读取。`duplicate_image_of`、`duplicate_mask_of` 给出首次出现的样本 ID。仅重复掩膜的正常样本不会进入返修表，可在 JSON 或 HTML 中查看。表格请按纯文本导入。
+
+### 从 0.2.0 升级
+
+- 目录和清单汇总 JSON 使用 `moonmasklint.dataset.v2`。`summary.duplicate_check` 表示查重范围。`complete` 表示每组的原图和掩膜都已计算摘要，`partial` 表示仅部分文件参与，`not_checked` 表示未检查。`images_checked` 和 `masks_checked` 是实际参与的文件数，含重复文件。
+- `repeated_images` 和 `repeated_masks` 在对应文件未检查时为 `null`，有检查时为非负整数。读取方应先判断覆盖范围，不能把 `null` 当作零。MoonBit 调用者通过 `summarize` 的 `images_checked` 和 `masks_checked` 传入实际查重数量，默认均为零。
+- `summary`、`html` 和原有 `repairs` 只针对清单内的掩膜。清单检查通过无法证明原图无重复或目录交付完整。`lint` 的 `moonmasklint.audit.v1` 和 `repairs` 的 11 列格式均保留。
+- `scan`、`manifest` 和清单解析共用 128 个 UTF-16 码元的 ID 上限，计入相对子目录和分隔符。超长时请缩短目录名或文件名，工具不会截断 ID。完整 TSV 还需满足独立的 1 MiB 文件上限。
+
+### 生成清单后检查掩膜
 
 整理好一一对应的目录后执行以下命令，将 `images`、`masks` 替换为实际路径。清单必须放在掩膜根目录。输出请用全新文件名，重定向会提前截断已有文件。
 
@@ -80,7 +97,7 @@ moon run --target js cmd/main -- repairs examples/crop/manifest.tsv --classes 0,
 
 ## 在 MoonBit 项目中调用
 
-在已有模块根目录运行 `moon add chenqi-arch/moonmasklint@0.2.0`。命令行需要 Node.js，库可直接用于 Wasm 和 JS。在使用方的 `moon.pkg` 中导入以下包。
+在已有模块根目录运行 `moon add chenqi-arch/moonmasklint@0.3.0`。命令行需要 Node.js，库可直接用于 Wasm 和 JS。在使用方的 `moon.pkg` 中导入以下包。
 
 ```moon.pkg
 import {
@@ -111,6 +128,9 @@ test "find crop errors and build the repair row" {
   let stats = @lint.summarize(items[:], policy)
   assert_eq(stats.needs_review, 1)
   assert_eq(stats.pixels, 4L)
+  assert_true(stats.to_json().stringify().contains("\"repeated_images\":null"))
+  assert_true(@lint.dataset_html(items[:], stats).contains("未检查"))
+  assert_true(@lint.dataset_repair_tsv(items[:]).contains("SIZE_MISMATCH"))
   assert_true(@lint.dataset_html(items[:], stats).contains("crop-01"))
   assert_true(@lint.repair_tsv(rows[:]).has_suffix(
     "\ncrop-01\t2\tsmall.png\tSIZE_MISMATCH,UNKNOWN_LABEL\t4\t2\t2\t2\t0\t1\t7",

@@ -37,6 +37,20 @@ moon run --target js cmd/main -- lint examples/void/manifest.tsv --classes 0,1 -
 - `moon build --target js --release --deny-warn` 后执行 `python tests/verify_dataset.py --release`。两种模式各自使用相同的四个固定种子、共 256 张图。其中 192 张合法、64 张随机截断。正序与倒序均按原始像素独立检查类别总量、出现张数、忽略和异常像素数、总像素守恒。字节损坏不会被计为有效图片。
 - MoonBit 单元测试另覆盖 4,294,967,296 像素累计、缺少测量值时的比例、JPEG 截断、同名候选保留与脚本字符转义。
 
+## 0.3.0 报告与返修验收
+
+在普通和 Release 模式分别运行上述目录测试。两次都必须通过以下检查。
+
+| 场景 | 验收条件 |
+| --- | --- |
+| 两个不同名称对应相同内容 | 目录查重状态为 complete，原图和掩膜各重复 1 张。清单状态为 not_checked，两项均为 null，HTML 明示未检查。替换重复原图后，目录计数为 0，合法重复掩膜不阻止通过。 |
+| 异常同时出现 | 重复候选、孤立、缺失、坏图、全忽略、尺寸与类号异常共 6 组。目录查重状态为 partial。15 列返修表逐行对照 JSON 的问题代码与全部候选路径，正常批次仅有表头。 |
+| 相对样本 ID | 英文文件名和含中文、表情的嵌套路径分别测 127、128、129 个 UTF-16 码元。前两者生成清单并回读成功，后者在扫描和清单生成时均退出 2，标准输出为空。 |
+
+### 可选高分辨率测试
+
+构建 JS Release 后运行 `python tests/verify_large.py`，默认 256 组，`--count 4096` 验证数量上限。每组有一张 2048×1024 灰度原图与一张同尺寸灰度或索引掩膜。逐张检查两个类各占一半，所有原图唯一，每 1024 张掩膜出现一次重复周期。4096 组应累计 8,589,934,592 像素，重复掩膜 3072 张，需复核 0 组。脚本计时包含 Node 启动、读图、查重和输出，不含合成数据准备。峰值为 Node 进程的最大驻留内存。条纹图易压缩，结果只代表该负载。此项单独运行，未计入 CI。
+
 ## 真实数据复现
 
 从[宾夕法尼亚大学 Penn-Fudan 数据页](https://www.cis.upenn.edu/~jshi/ped_html/)下载原始 [PennFudanPed.zip](https://www.cis.upenn.edu/~jshi/ped_html/PennFudanPed.zip)。本仓库仅提供校验脚本，数据留在本机。引用 Wang、Shi、Song 和 Shen，Object Detection Combining Recognition and Segmentation，ACCV 2007。归档 SHA-256 为 `9095a9613c95586f1c7f2a327d454833d16e0f5e17e5f83d35027ffd315b48e2`。
