@@ -59,7 +59,7 @@ pub fn pair_files(
         raw
       }
       let id = stem.to_owned()
-      guard !id.is_empty() && id.trim() == stem && !id.has_suffix("/") else {
+      guard valid_sample_id(stem) && !id.has_suffix("/") else {
         raise InvalidConfig("BAD_SAMPLE_ID", 0)
       }
       let group = groups.get_or_init(id, () => { id, images: [], masks: [], })

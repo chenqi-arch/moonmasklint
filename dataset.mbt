@@ -45,6 +45,8 @@ pub(all) struct DatasetStats {
   unknown : Int64
   classes : Array[ClassTotal]
   issues : Map[String, Int32]
+  images_checked : Int32
+  masks_checked : Int32
   repeated_images : Int32
   repeated_masks : Int32
 }
@@ -52,9 +54,13 @@ pub(all) struct DatasetStats {
 ///|
 /// Count all decoded masks, including those needing review. Each class occurs
 /// at most once per audit_mask result. Never average per-image percentages.
+/// Pass the number of hashed images and masks, including repeats, for
+/// directory scans. With no hashes, repeated counts are null in JSON.
 pub fn summarize(
   items : ArrayView[DatasetItem],
   policy : LabelPolicy,
+  images_checked~ : Int32 = 0,
+  masks_checked~ : Int32 = 0,
 ) -> DatasetStats {
   let counts = FixedArray::make(256, 0L)
   let presence = FixedArray::make(256, 0)
@@ -109,6 +115,8 @@ pub fn summarize(
     unknown,
     classes,
     issues,
+    images_checked,
+    masks_checked,
     repeated_images,
     repeated_masks,
   }
@@ -120,6 +128,27 @@ fn fraction(n : Int64, d : Int64) -> Double {
     0.0
   } else {
     n.to_double() / d.to_double()
+  }
+}
+
+///|
+fn DatasetStats::duplicate_check(self : DatasetStats) -> String {
+  if self.images_checked == 0 && self.masks_checked == 0 {
+    "not_checked"
+  } else if self.images_checked == self.samples &&
+    self.masks_checked == self.samples {
+    "complete"
+  } else {
+    "partial"
+  }
+}
+
+///|
+fn measured_duplicates(checked : Int32, repeated : Int32) -> Json {
+  if checked == 0 {
+    Json::null()
+  } else {
+    @json.to_json(repeated)
   }
 }
 
@@ -143,8 +172,17 @@ pub fn DatasetStats::to_json(self : DatasetStats) -> Json {
     "ignored_pixels": Json::number(self.ignored.to_double()),
     "classes": Json::array(classes),
     "issues": @json.to_json(self.issues),
-    "repeated_images": @json.to_json(self.repeated_images),
-    "repeated_masks": @json.to_json(self.repeated_masks),
+    "duplicate_check": Json::string(self.duplicate_check()),
+    "images_checked": @json.to_json(self.images_checked),
+    "masks_checked": @json.to_json(self.masks_checked),
+    "repeated_images": measured_duplicates(
+      self.images_checked,
+      self.repeated_images,
+    ),
+    "repeated_masks": measured_duplicates(
+      self.masks_checked,
+      self.repeated_masks,
+    ),
   }
 }
 
@@ -171,7 +209,7 @@ pub fn dataset_json(
     })
   }
   {
-    "schema": Json::string("moonmasklint.dataset.v1"),
+    "schema": Json::string("moonmasklint.dataset.v2"),
     "status": Json::string(
       if stats.needs_review == 0 {
         "PASS"

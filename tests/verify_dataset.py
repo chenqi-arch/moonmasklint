@@ -86,6 +86,89 @@ def check_paths(tmp):
     assert "<script>" not in html and "&lt;script&gt;&amp;" in html
 
 
+def directory_repairs(pair, code):
+    raw = run(code, "scan", *pair, *FLAGS, "--format", "repairs")
+    header, *lines = raw.splitlines()
+    keys = header.split("\t")
+    assert len(keys) == 15 and len(set(keys)) == 15
+    return [dict(zip(keys, line.split("\t"), strict=True)) for line in lines]
+
+
+def delivery_scope(tmp):
+    images, masks = tmp / "photos", tmp / "labels"
+    images.mkdir()
+    masks.mkdir()
+    pair = (images, masks)
+    for name in ["a", "b"]:
+        for folder in pair:
+            (folder / (name + ".png")).write_bytes(png(2, 1, [1, 0]))
+    path = masks / "check.tsv"
+    path.write_bytes(run(0, "manifest", *pair).encode())
+    direct = json.loads(run(1, "scan", *pair, *FLAGS))
+    listed = json.loads(run(0, "summary", path, *FLAGS))
+    assert direct["schema"] == listed["schema"] == "moonmasklint.dataset.v2"
+    for kind in ["images", "masks"]:
+        assert direct["summary"]["repeated_" + kind] == 1
+        assert listed["summary"]["repeated_" + kind] is None
+    assert listed["summary"]["duplicate_check"] == "not_checked"
+    assert direct["summary"]["duplicate_check"] == "complete"
+    html = run(0, "html", path, *FLAGS)
+    assert "未检查" in html and "重复原图 0 张" not in html and "重复掩膜 0 张" not in html
+    assert "重复原图 1 张" in run(1, "scan", *pair, *FLAGS, "--format", "html")
+    assert len(run(0, "repairs", path, *FLAGS).splitlines()) == 1
+    row, = directory_repairs(pair, 1)
+    assert row["issues"] == "REPEATED_IMAGE" and row["duplicate_image_of"] == "a"
+    assert row["duplicate_mask_of"] == "a" and row["manifest_line"] == ""
+    (images / "b.png").write_bytes(png(2, 1, [0, 0]))
+    assert not directory_repairs(pair, 0)
+    ok = json.loads(run(0, "scan", *pair, *FLAGS))["summary"]
+    assert ok["repeated_images"] == 0 and ok["repeated_masks"] == 1
+    (images / "b.jpg").write_bytes(b"ambiguous")
+    (masks / "b_mask.png").write_bytes(b"ambiguous")
+    (masks / "=orphan.png").write_bytes(b"orphan")
+    (images / "missing.png").write_bytes(png(1, 1, [0]))
+    (masks / "a.png").write_bytes(png(1, 1, [42]))
+    for key, data in [("bad", b"broken"), ("void", png(1, 1, [255]))]:
+        (images / (key + ".png")).write_bytes(png(1, 1, [len(key)]))
+        (masks / (key + ".png")).write_bytes(data)
+    pair = (*pair, "--mask-suffix", "_mask")
+    full = json.loads(run(1, "scan", *pair, *FLAGS))
+    assert full["summary"]["duplicate_check"] == "partial"
+    assert full["summary"]["images_checked"] == 4 and full["summary"]["masks_checked"] == 3
+    rows = directory_repairs(pair, 1)
+    assert len(rows) == full["summary"]["needs_review"] == 6
+    for row, entry in zip(rows, full["results"], strict=True):
+        assert row["issues"].split(",") == entry["mask"]["issues"]
+        assert json.loads(row["image_paths_json"]) == entry["images"]
+        assert json.loads(row["mask_paths_json"]) == entry["masks"]
+    lookup = {r["sample_id"]: r for r in rows}
+    assert lookup["'=orphan"]["issues"] == "ORPHAN_MASK"
+    assert lookup["b"]["issues"] == "DUPLICATE_IMAGE,DUPLICATE_MASK"
+    assert lookup["a"]["first_label"] == "42" and lookup["a"]["expected_width"] == "2"
+    assert lookup["bad"]["issues"] == "INVALID_PNG" and lookup["void"]["issues"] == "ALL_IGNORED"
+    assert lookup["missing"]["mask_path"] == "" and lookup["missing"]["issues"] == "MISSING_MASK"
+    assert "USAGE" in run(2, "scan", *pair, *FLAGS, "--format", "repairs", "--format", "html")
+
+
+def id_limits(tmp):
+    for index, prefix in enumerate(["", "层/子目录/班组😀"]):
+        for units in (127, 128, 129):
+            key = prefix + "x" * (units - len(prefix.encode("utf-16-le")) // 2)
+            pair = [tmp / f"ids-{index}-{units}-{n}" for n in ("images", "masks")]
+            for root in pair:
+                file = root / (key + ".png")
+                file.parent.mkdir(parents=True)
+                file.write_bytes(png(1, 1, [0]))
+            if units <= 128:
+                assert json.loads(run(0, "scan", *pair, *FLAGS))["results"][0]["sample_id"] == key
+                manifest = pair[1] / "list.tsv"
+                manifest.write_bytes(run(0, "manifest", *pair).encode())
+                run(0, "lint", manifest, *FLAGS)
+            else:
+                for err in [run(2, "scan", *pair, *FLAGS), run(2, "manifest", *pair)]:
+                    assert "BAD_SAMPLE_ID" in err and "128 UTF-16" in err
+
+
 def properties(tmp):
     # Every seed is reproducible. Reordering the manifest must not change totals.
     for seed in (5, 107, 997, 8128):
@@ -132,5 +215,7 @@ if __name__ == "__main__":
     check_delivery()
     with tempfile.TemporaryDirectory(prefix="mask-properties-") as scratch:
         check_paths(Path(scratch))
+        delivery_scope(Path(scratch))
+        id_limits(Path(scratch))
         properties(Path(scratch))
-    print("Pairing, HTML, manifest round-trip and 256 randomized cases passed in both orders")
+    print("Pairing, duplicate coverage, 15-column repairs, ID limits, HTML, manifest round-trip and 256 randomized cases passed in both orders")

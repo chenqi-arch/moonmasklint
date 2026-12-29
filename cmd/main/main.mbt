@@ -9,7 +9,7 @@ let usage : String =
   #|moon run --target js cmd/main -- (lint|repairs) MANIFEST.tsv --classes 0,1 [--ignore 255]
   #|lint: full JSON. repairs: TSV with only samples needing review.
   #|summary or html MANIFEST.tsv --classes 0,1 [--ignore 255]
-  #|scan IMAGES MASKS --classes 0,1 [--ignore 255] [--mask-suffix _mask] [--format json|html]
+  #|scan IMAGES MASKS --classes 0,1 [--ignore 255] [--mask-suffix _mask] [--format json|html|repairs]
   #|manifest IMAGES MASKS [--mask-suffix _mask] > MASKS/manifest.tsv
   #|Exit 0: pass. Exit 1: masks need review (including unreadable or invalid PNGs).
   #|Exit 2: manifest (including UTF-8), configuration, or invocation error.
@@ -19,6 +19,7 @@ priv struct Options {
   policy : @lint.LabelPolicy
   suffix : String
   html : Bool
+  repairs : Bool
 }
 
 ///|
@@ -51,7 +52,7 @@ fn parse_options(args : FixedArray[String]) -> Options raise CliError {
         suffix = Some(value)
       "--format" if args[0] == "scan" &&
         format is None &&
-        (value == "html" || value == "json") => format = Some(value)
+        ["html", "json", "repairs"].contains(value) => format = Some(value)
       _ => raise Usage
     }
   }
@@ -65,6 +66,7 @@ fn parse_options(args : FixedArray[String]) -> Options raise CliError {
   {
     policy,
     suffix: suffix.unwrap_or(""),
+    repairs: format == Some("repairs"),
     html: args[0] == "html" || format == Some("html"),
   }
 }
@@ -147,6 +149,11 @@ fn main {
     }
     Config(code, line) => {
       node_stderr("ERROR code=\{code} line=\{line}")
+      if code == "BAD_SAMPLE_ID" && (args[0] == "scan" || args[0] == "manifest") {
+        node_stderr(
+          "Check the relative stem including subdirectories: nonempty, trimmed, at most 128 UTF-16 code units.",
+        )
+      }
       node_exit(2)
     }
   }

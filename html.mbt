@@ -68,10 +68,28 @@ pub fn dataset_html(
       #|</style></head><body><main><header><h1>掩膜质检报告</h1><strong>MoonMaskLint</strong></header><section>
     ),
   )
+  let scope = match stats.duplicate_check() {
+    "complete" => "查重完成"
+    "partial" => "部分查重，仅统计已检查文件"
+    _ => "未检查重复文件，通过仅代表已执行的检查"
+  }
   let rate = percent(stats.needs_review.to_int64(), stats.samples.to_int64())
   let passed = stats.samples - stats.needs_review
   page.write_string(
     "<div>样本数<b>\{stats.samples}</b></div><div>通过<b class=ok>\{passed}</b></div><div>需复核<b class=warn>\{stats.needs_review}</b></div><div>复核比例<b>\{rate}</b></div><div>已解码<b>\{stats.decoded}</b></div></section>",
+  )
+  let image_result = if stats.images_checked == 0 {
+    "重复原图 未检查"
+  } else {
+    "重复原图 \{stats.repeated_images} 张（已查 \{stats.images_checked} 张）"
+  }
+  let mask_result = if stats.masks_checked == 0 {
+    "重复掩膜 未检查"
+  } else {
+    "重复掩膜 \{stats.repeated_masks} 张（已查 \{stats.masks_checked} 张）"
+  }
+  page.write_string(
+    "<p><strong>\{scope}</strong> · \{image_result}，\{mask_result}。</p>",
   )
   if stats.needs_review > 0 {
     page.write_string("<h2>异常分布</h2><div class=tags>")
@@ -88,7 +106,7 @@ pub fn dataset_html(
     )
   }
   page.write_string(
-    "<h2>类别分布</h2><p>按已解码的 \{stats.pixels} 个像素计算，含忽略 \{stats.ignored} 个、未知 \{stats.unknown} 个。重复原图 \{stats.repeated_images} 张，重复掩膜 \{stats.repeated_masks} 张。</p>",
+    "<h2>类别分布</h2><p>按已解码的 \{stats.pixels} 个像素计算，含忽略 \{stats.ignored} 个、未知 \{stats.unknown} 个。</p>",
   )
   page.write_string(
     "<article><table><thead><tr><th>类号</th><th>出现张数</th><th>像素数</th><th>像素占比</th><th>分布</th></tr></thead><tbody>",

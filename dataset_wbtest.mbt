@@ -80,3 +80,86 @@ test "stored JPEG geometry skips metadata and rejects truncated marker lengths" 
   assert_eq(pw, 2)
   assert_eq(ph, 1)
 }
+
+///|
+test "missing hashes are unknown and partial coverage does not imply clean files" {
+  let sample : Sample = {
+    id: "a",
+    path: "a.png",
+    width: 1,
+    height: 1,
+    line: 2,
+  }
+  let rows = [(sample, MaskReport::unavailable("MASK_READ_FAILED"))]
+  let items = dataset_items(rows[:])
+  let policy = LabelPolicy::parse("0,1")
+  let listed = summarize(items[:], policy)
+  assert_eq(listed.duplicate_check(), "not_checked")
+  assert_true(listed.to_json().stringify().contains("\"repeated_images\":null"))
+  assert_true(dataset_html(items[:], listed).contains("重复掩膜 未检查"))
+  let partial = summarize(items[:], policy, images_checked=1)
+  assert_eq(partial.duplicate_check(), "partial")
+  let text = partial.to_json().stringify()
+  assert_true(text.contains("\"repeated_images\":0"))
+  assert_true(text.contains("\"repeated_masks\":null"))
+}
+
+///|
+test "repair rows preserve all ambiguous paths and remain a single row" {
+  let group : FileGroup = {
+    id: "=external",
+    images: ["a,b.png", "dir/a\u2028b.jpg"],
+    masks: [],
+  }
+  let items : Array[DatasetItem] = [
+    {
+      files: group,
+      line: None,
+      expected: None,
+      mask: MaskReport::unavailable("MISSING_MASK"),
+      duplicate_image_of: Some("+ref"),
+      duplicate_mask_of: None,
+    },
+  ]
+  let tsv = dataset_repair_tsv(items[:])
+  let rows = tsv.split("\n").collect()
+  assert_eq(rows.length(), 2)
+  let cells = rows[1].split("\t").collect()
+  assert_eq(cells.length(), 15)
+  assert_eq(cells[0].to_owned(), "'=external")
+  assert_eq(cells[11].to_owned(), "[\"a,b.png\",\"dir/a\\u2028b.jpg\"]")
+  assert_eq(cells[12].to_owned(), "[]")
+  assert_eq(cells[13].to_owned(), "'+ref")
+}
+
+///|
+test "pairing and parsing enforce the same UTF-16 length for a nested ID" {
+  let base = "层/" + "x".repeat(124) + "😀"
+  for id in [base, base + "x"] {
+    let paths = [id + ".png"]
+    let accepted = try {
+      ignore(pair_files(paths[:], paths[:]))
+      true
+    } catch {
+      e => {
+        assert_eq(e.code(), "BAD_SAMPLE_ID")
+        false
+      }
+    }
+    let parsed = try {
+      ignore(
+        parse_manifest(
+          "sample_id\tmask_path\twidth\theight\n\{id}\t\{id}.png\t1\t1\n",
+        ),
+      )
+      true
+    } catch {
+      e => {
+        assert_eq(e.code(), "BAD_SAMPLE_ID")
+        false
+      }
+    }
+    assert_eq(accepted, parsed)
+    assert_eq(accepted, id == base)
+  }
+}

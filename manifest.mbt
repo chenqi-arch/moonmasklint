@@ -24,6 +24,11 @@ fn has_control(text : StringView) -> Bool {
 }
 
 ///|
+fn valid_sample_id(id : StringView) -> Bool {
+  id.length() <= 128 && !id.is_empty() && id.trim() == id && !has_control(id)
+}
+
+///|
 fn safe_relative_path(path : StringView) -> Bool {
   if path.length() > 512 || has_control(path) {
     return false
@@ -87,10 +92,7 @@ pub fn parse_manifest(text : String) -> Array[Sample] raise ConfigError {
     let fields = row.split("\t").collect()
     guard fields.length() == 4 else { raise InvalidConfig("BAD_ROW", line) }
     let id = fields[0]
-    guard id.length() <= 128 &&
-      !id.is_empty() &&
-      id.trim() == id &&
-      !has_control(id) else {
+    guard valid_sample_id(id) else {
       raise InvalidConfig("BAD_SAMPLE_ID", line)
     }
     let name = id.to_owned()

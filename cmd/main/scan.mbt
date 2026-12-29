@@ -1,7 +1,19 @@
 ///|
-fn print_dataset(items : Array[@lint.DatasetItem], options : Options) -> Unit {
-  let stats = @lint.summarize(items[:], options.policy)
-  if options.html {
+fn print_dataset(
+  items : Array[@lint.DatasetItem],
+  options : Options,
+  images_checked~ : Int32 = 0,
+  masks_checked~ : Int32 = 0,
+) -> Unit {
+  let stats = @lint.summarize(
+    items[:],
+    options.policy,
+    images_checked~,
+    masks_checked~,
+  )
+  if options.repairs {
+    println(@lint.dataset_repair_tsv(items[:]))
+  } else if options.html {
     println(@lint.dataset_html(items[:], stats))
   } else {
     println(@lint.dataset_json(items[:], stats).stringify())
@@ -56,6 +68,8 @@ fn scan(
   }
   let items : Array[@lint.DatasetItem] = []
   let lines = ["sample_id\tmask_path\twidth\theight"]
+  let mut images_checked = 0
+  let mut masks_checked = 0
   let image_hashes = Map([])
   let mask_hashes = Map([])
   for index, group in groups {
@@ -74,6 +88,7 @@ fn scan(
             }
           }
           if !manifest {
+            images_checked += 1
             duplicate_image_of = remember(image_hashes, image[1], group.id)
             if duplicate_image_of is Some(_) {
               issues.push("REPEATED_IMAGE")
@@ -95,6 +110,7 @@ fn scan(
     let mask = if expected is Some((w, h)) && group.masks.length() == 1 {
       let input = node_read(group.masks[0], labels, @lint.MAX_MASK_BYTES)
       if input[0][0].to_int() == 0 {
+        masks_checked += 1
         duplicate_mask_of = remember(mask_hashes, input[1], group.id)
       }
       let report = read_report(input, w, h, options.policy)
@@ -119,6 +135,6 @@ fn scan(
     }
     println(text)
   } else {
-    print_dataset(items, options)
+    print_dataset(items, options, images_checked~, masks_checked~)
   }
 }
