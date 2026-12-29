@@ -9,7 +9,7 @@ on:
       macos_runner:
         description: macOS ARM64 image for this verification
         type: choice
-        default: macos-15
+        default: macos-26
         options:
           - macos-15
           - macos-26
@@ -27,7 +27,7 @@ jobs:
         # required, with a second ARM64 image available for manual verification.
         os:
           - ubuntu-latest
-          - ${{ inputs.macos_runner || 'macos-15' }}
+          - ${{ inputs.macos_runner || 'macos-26' }}
           - windows-latest
     runs-on: ${{ matrix.os }}
     defaults:
